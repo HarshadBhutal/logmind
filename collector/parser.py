@@ -3,6 +3,7 @@ import json
 import re
 from datetime import datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 from collector.config import settings
 
@@ -74,7 +75,8 @@ class LogParser:
 
         if timestamp is None:
             timestamp = datetime.now(timezone.utc).isoformat()
-
+            
+        event["event_id"] = event.get("event_id") or str(uuid4())
         event["timestamp"] = timestamp
         event["level"] = level
         event["message"] = message.strip()

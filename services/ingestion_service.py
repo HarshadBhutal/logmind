@@ -19,6 +19,7 @@ async def ingest_logs(batch: BatchLogRequest) -> dict:
     actions = [
         {
             "_index": LOG_INDEX_NAME,
+            "_id": str(event.event_id),
             "_source": event.model_dump(
                 mode="json",
                 exclude_none=True
@@ -35,7 +36,12 @@ async def ingest_logs(batch: BatchLogRequest) -> dict:
     )
 
     failed_count = len(errors)
-
+    failed_ids = [
+        details.get("_id")
+        for item in errors
+        for details in item.values()
+        if details.get("_id") is not None
+    ]
     # Keep the response manageable if many documents fail.
     error_details = []
 
@@ -66,5 +72,6 @@ async def ingest_logs(batch: BatchLogRequest) -> dict:
     return {
         "accepted": success_count,
         "failed": failed_count,
+        "failed_ids": failed_ids,
         "errors": error_details
     }

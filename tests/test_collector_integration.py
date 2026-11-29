@@ -41,6 +41,7 @@ async def test_complete_collector_pipeline(tmp_path, monkeypatch):
             json={
                 "accepted": len(json["events"]),
                 "failed": 0,
+                "failed_ids": [],
                 "errors": []
             },
             request=httpx.Request("POST", url)
@@ -64,7 +65,7 @@ async def test_complete_collector_pipeline(tmp_path, monkeypatch):
         batch = buffer.peek_batch(10)
         success = await exporter.send_batch(batch)
 
-        assert success is True
+        assert success == set()
 
         # Acknowledge successful delivery.
         buffer.acknowledge(len(batch))
