@@ -10,7 +10,9 @@ class CollectorSettings(BaseSettings):
     READ_FROM_START: bool = False
 
     SHUTDOWN_TIMEOUT: float = Field(default=30.0, gt=0)
-    
+
+    MAX_LINE_SIZE: int = Field(default=1_048_576, gt=0)
+
     # Application information
     SERVICE_NAME: str = "logmind-demo"
     ENVIRONMENT: str = "development"
@@ -37,6 +39,8 @@ class CollectorSettings(BaseSettings):
         case_sensitive=True,
         extra="ignore"
     )
+
+    MAX_LINES_PER_CYCLE: int = Field(default=500, gt=0)
 
 
 settings = CollectorSettings()

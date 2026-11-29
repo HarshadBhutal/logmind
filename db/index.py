@@ -49,7 +49,10 @@ LOG_INDEX_MAPPING = {
             },
             "attributes": {
                 "type": "flattened"
-            }
+            },
+            "event_id": {
+                "type": "keyword"
+            },
         }
     }
 }

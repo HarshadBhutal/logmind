@@ -56,13 +56,14 @@ async def test_successful_export_acknowledges_events(monkeypatch):
     collector.running = True
 
     collector.buffer.add({
+        "event_id": "test-event-1",
         "level": "INFO",
         "message": "Application started"
     })
 
     async def mock_send_batch(events):
         collector.running = False
-        return True
+        return set()
 
     monkeypatch.setattr(
         collector.exporter,
@@ -83,6 +84,7 @@ async def test_failed_export_keeps_events(monkeypatch):
     collector.running = True
 
     event = {
+        "event_id": "test-event-1",
         "level": "ERROR",
         "message": "Database connection failed"
     }
@@ -91,7 +93,7 @@ async def test_failed_export_keeps_events(monkeypatch):
 
     async def mock_send_batch(events):
         collector.running = False
-        return False
+        return None
 
     async def mock_sleep(delay):
         pass
@@ -128,6 +130,7 @@ async def test_flush_buffer_acknowledges_successful_delivery(monkeypatch):
     collector = LogCollector()
 
     event = {
+        "event_id": "test-event-1",
         "level": "INFO",
         "message": "Application started"
     }
@@ -135,7 +138,8 @@ async def test_flush_buffer_acknowledges_successful_delivery(monkeypatch):
     collector.buffer.add(event)
 
     async def mock_send_batch(events):
-        return True
+        collector.running = False
+        return set()
 
     monkeypatch.setattr(
         collector.exporter,

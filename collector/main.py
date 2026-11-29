@@ -52,15 +52,29 @@ class LogCollector:
                 await asyncio.sleep(settings.POLL_INTERVAL)
                 continue
 
-            success = await self.exporter.send_batch(batch)
+            failed_ids = await self.exporter.send_batch(batch)
 
-            if success:
-                self.buffer.acknowledge(len(batch))
-                logger.info("Successfully exported %s events", len(batch))
-            else:
+            if failed_ids is None:
                 logger.warning(
                     "Batch delivery failed. Events remain in buffer."
                 )
+                await asyncio.sleep(settings.RETRY_BACKOFF)
+                continue
+
+            successful_ids = {
+                str(event["event_id"])
+                for event in batch
+            } - failed_ids
+
+            acknowledged = self.buffer.acknowledge_ids(successful_ids)
+
+            logger.info(
+                "Exported %s events; %s events remain in buffer",
+                acknowledged,
+                self.buffer.size
+            )
+
+            if failed_ids:
                 await asyncio.sleep(settings.RETRY_BACKOFF)
 
     async def flush_buffer(self):
@@ -71,16 +85,29 @@ class LogCollector:
             while self.buffer.size > 0:
                 batch = self.buffer.peek_batch(settings.BATCH_SIZE)
 
-                success = await self.exporter.send_batch(batch)
+                failed_ids = await self.exporter.send_batch(batch)
 
-                if not success:
+                if failed_ids is None:
                     logger.error(
                         "Unable to export remaining buffered events"
                     )
                     break
 
-                self.buffer.acknowledge(len(batch))
-                logger.info("Flushed %s events", len(batch))
+                successful_ids = {
+                    str(event["event_id"])
+                    for event in batch
+                } - failed_ids
+
+                acknowledged = self.buffer.acknowledge_ids(successful_ids)
+
+                logger.info("Flushed %s events", acknowledged)
+
+                if failed_ids:
+                    logger.error(
+                        "%s events could not be delivered during shutdown",
+                        len(failed_ids)
+                    )
+                    break
 
         except Exception:
             logger.exception("Error while flushing buffer")
@@ -90,7 +117,7 @@ class LogCollector:
                 "%s events remain in memory and may be lost",
                 self.buffer.size
             )
-
+            
     async def start(self):
         """Start collection and export tasks."""
         self.running = True

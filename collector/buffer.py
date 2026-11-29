@@ -37,6 +37,19 @@ class LogBuffer:
         for _ in range(count):
             self.events.popleft()
 
+    def acknowledge_ids(self, event_ids: set[str]) -> int:
+        """Remove successfully delivered events by their IDs."""
+
+        original_size = len(self.events)
+
+        self.events = deque(
+            event
+            for event in self.events
+            if str(event.get("event_id")) not in event_ids
+        )
+
+        return original_size - len(self.events)
+
     @property
     def size(self) -> int:
         return len(self.events)

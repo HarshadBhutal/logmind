@@ -14,8 +14,9 @@ async def test_successful_batch_delivery(monkeypatch):
         return httpx.Response(
             200,
             json={
-                "accepted": len(json["events"]),
+                "accepted": 1,
                 "failed": 0,
+                "failed_ids": [],
                 "errors": []
             },
             request=httpx.Request("POST", url)
@@ -25,10 +26,10 @@ async def test_successful_batch_delivery(monkeypatch):
 
     try:
         result = await exporter.send_batch([
-            {"level": "INFO", "message": "Test"}
+            {"event_id": "test-event-1", "level": "INFO", "message": "Test"}
         ])
 
-        assert result is True
+        assert result == set()
 
     finally:
         await exporter.close()
@@ -49,10 +50,10 @@ async def test_failed_batch_delivery(monkeypatch):
 
     try:
         result = await exporter.send_batch([
-            {"level": "ERROR", "message": "Database failure"}
+            {"event_id": "test-event-1", "level": "ERROR", "message": "Database failure"}
         ])
 
-        assert result is False
+        assert result is None
 
     finally:
         await exporter.close()
@@ -66,7 +67,7 @@ async def test_empty_batch():
     try:
         result = await exporter.send_batch([])
 
-        assert result is True
+        assert result == set()
 
     finally:
         await exporter.close()

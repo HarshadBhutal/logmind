@@ -20,12 +20,16 @@ class LogExporter:
     async def send_batch(
         self,
         events: list[dict[str, Any]]
-    ) -> bool:
+    ) -> set[str] | None:
 
         if not events:
-            return True
+            return set()
 
         payload = {"events": events}
+        expected_ids = {
+            str(event["event_id"])
+            for event in events
+        }
 
         for attempt in range(settings.MAX_RETRIES + 1):
 
@@ -39,14 +43,31 @@ class LogExporter:
 
                 result = response.json()
 
-                if result.get("failed", 0) > 0:
-                    logger.error(
-                        "Backend reported %s failed events",
-                        result["failed"]
-                    )
-                    return False
+                failed_count = result.get("failed", 0)
+                accepted_count = result.get("accepted", 0)
+                failed_ids = result.get("failed_ids", [])
 
-                return True
+                if not isinstance(failed_ids, list):
+                    raise ValueError("Invalid failed_ids response")
+
+                failed_ids = set(failed_ids)
+
+                if (
+                    accepted_count + failed_count != len(events)
+                    or len(failed_ids) != failed_count
+                    or not failed_ids.issubset(expected_ids)
+                ):
+                    raise ValueError(
+                        "Backend returned inconsistent batch results"
+                    )
+
+                if failed_ids:
+                    logger.error(
+                        "Backend rejected %s events",
+                        len(failed_ids)
+                    )
+
+                return failed_ids
 
             except (httpx.HTTPError, ValueError) as exc:
 
@@ -57,13 +78,11 @@ class LogExporter:
                 )
 
                 if attempt < settings.MAX_RETRIES:
-                    delay = (
-                        settings.RETRY_BACKOFF * (2 ** attempt)
-                    )
+                    delay = settings.RETRY_BACKOFF * (2 ** attempt)
                     await asyncio.sleep(delay)
 
         logger.error("Batch delivery failed after all retries")
-        return False
+        return None
 
     async def close(self):
         await self.client.aclose()

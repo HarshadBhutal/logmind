@@ -1,7 +1,7 @@
 
 from datetime import datetime, timezone
 from typing import Any, Literal
-
+from uuid import uuid4, UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -71,6 +71,8 @@ class LogEvent(BaseModel):
     attributes: dict[str, Any] = Field(
         default_factory=dict
     )
+
+    event_id: UUID = Field(default_factory=uuid4)
 
     @field_validator("timestamp")
     @classmethod
