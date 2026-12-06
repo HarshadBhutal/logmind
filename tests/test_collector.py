@@ -6,8 +6,15 @@ import pytest
 def test_buffer_acknowledgement():
     buffer = LogBuffer(capacity=5)
 
-    first = {"message": "First"}
-    second = {"message": "Second"}
+    first = {
+        "event_id": "test-event-1",
+        "message": "First"
+    }
+
+    second = {
+        "event_id": "test-event-2",
+        "message": "Second"
+    }
 
     buffer.add(first)
     buffer.add(second)
@@ -25,7 +32,10 @@ def test_buffer_acknowledgement():
 def test_failed_delivery_keeps_events():
     buffer = LogBuffer(capacity=5)
 
-    event = {"message": "Test"}
+    event = {
+        "event_id": "test-event-3",
+        "message": "Test"
+    }
     buffer.add(event)
 
     # Simulate failed delivery: do not acknowledge.
@@ -40,7 +50,10 @@ def test_failed_delivery_keeps_events():
 
 def test_invalid_acknowledgement():
     buffer = LogBuffer(capacity=5)
-    buffer.add({"message": "Test"})
+    buffer.add({
+        "event_id": "test-event-4",
+        "message": "Test"
+    })
 
     with pytest.raises(ValueError):
         buffer.acknowledge(2)

@@ -42,5 +42,6 @@ class CollectorSettings(BaseSettings):
 
     MAX_LINES_PER_CYCLE: int = Field(default=500, gt=0)
 
+    BUFFER_DB_PATH: Path = Path("logs/logmind-buffer.db")
 
 settings = CollectorSettings()

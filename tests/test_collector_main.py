@@ -1,4 +1,5 @@
 
+from collector.storage import SQLiteLogStorage
 import pytest
 
 from collector.main import LogCollector
@@ -6,7 +7,9 @@ from collector.main import LogCollector
 
 @pytest.mark.anyio
 async def test_valid_log_lines_are_added_to_buffer(monkeypatch):
-    collector = LogCollector()
+    collector = LogCollector(
+        buffer_storage=SQLiteLogStorage(":memory:")
+    )
     collector.running = True
 
     async def mock_read_lines():

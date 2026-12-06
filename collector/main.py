@@ -7,15 +7,23 @@ from collector.config import settings
 from collector.exporter import LogExporter
 from collector.parser import LogParser
 from collector.reader import FileReader
+from collector.storage import SQLiteLogStorage
 
 logger = logging.getLogger(__name__)
 
 
 class LogCollector:
-    def __init__(self):
+    def __init__(
+        self,
+        buffer_storage: SQLiteLogStorage | None = None
+    ):
         self.reader = FileReader()
         self.parser = LogParser()
-        self.buffer = LogBuffer(capacity=settings.BUFFER_CAPACITY)
+        storage = buffer_storage or SQLiteLogStorage(settings.BUFFER_DB_PATH)
+        self.buffer = LogBuffer(
+            capacity=settings.BUFFER_CAPACITY,
+            storage=storage
+        )
         self.exporter = LogExporter()
 
         self.running = False
@@ -114,13 +122,21 @@ class LogCollector:
 
         if self.buffer.size:
             logger.warning(
-                "%s events remain in memory and may be lost",
+                "%s events remain in persistent storage "
+                "and will be retried on the next startup",
                 self.buffer.size
             )
             
     async def start(self):
         """Start collection and export tasks."""
         self.running = True
+        pending_events = self.buffer.size
+
+        if pending_events:
+            logger.info(
+                "Recovered %s pending events from persistent storage",
+                pending_events
+            )
         logger.info("LogMind Collector started")
 
         collection_task = asyncio.create_task(self.collect_logs())
@@ -166,6 +182,7 @@ class LogCollector:
                 logger.error("Buffer flush timed out")
 
             await self.exporter.close()
+            self.buffer.close()
 
             logger.info("LogMind Collector stopped")
 
