@@ -8,6 +8,7 @@ from collector.exporter import LogExporter
 from collector.parser import LogParser
 from collector.reader import FileReader
 from collector.storage import SQLiteLogStorage
+from collector.metrics import CollectorMetrics
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ class LogCollector:
             storage=storage
         )
         self.exporter = LogExporter()
-
+        self.metrics = CollectorMetrics()
         self.running = False
         self.shutdown_event = asyncio.Event()
 
@@ -42,7 +43,11 @@ class LogCollector:
                     logger.warning("Skipping invalid log line: %s", raw_line)
                     continue
 
-                if not self.buffer.add(event):
+                if self.buffer.add(event):
+                    self.metrics.record_collected()
+                else:
+                    self.metrics.record_dropped()
+
                     logger.warning(
                         "Log buffer is full. Dropped events: %s",
                         self.buffer.dropped
@@ -61,8 +66,9 @@ class LogCollector:
                 continue
 
             failed_ids = await self.exporter.send_batch(batch)
-
             if failed_ids is None:
+                self.metrics.record_failed(len(batch))
+
                 logger.warning(
                     "Batch delivery failed. Events remain in buffer."
                 )
@@ -74,7 +80,11 @@ class LogCollector:
                 for event in batch
             } - failed_ids
 
+            self.metrics.record_failed(len(failed_ids))
+
             acknowledged = self.buffer.acknowledge_ids(successful_ids)
+
+            self.metrics.record_exported(acknowledged)
 
             logger.info(
                 "Exported %s events; %s events remain in buffer",
@@ -96,6 +106,8 @@ class LogCollector:
                 failed_ids = await self.exporter.send_batch(batch)
 
                 if failed_ids is None:
+                    self.metrics.record_failed(len(batch))
+
                     logger.error(
                         "Unable to export remaining buffered events"
                     )
@@ -106,7 +118,11 @@ class LogCollector:
                     for event in batch
                 } - failed_ids
 
+                self.metrics.record_failed(len(failed_ids))
+
                 acknowledged = self.buffer.acknowledge_ids(successful_ids)
+
+                self.metrics.record_exported(acknowledged)
 
                 logger.info("Flushed %s events", acknowledged)
 
@@ -191,6 +207,10 @@ class LogCollector:
         logger.info("Shutdown requested")
         self.shutdown_event.set()
 
+    def get_health_snapshot(self) -> dict:
+        return self.metrics.get_snapshot(
+            buffer_size=self.buffer.size
+        )
 
 async def main():
     collector = LogCollector()
