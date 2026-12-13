@@ -209,3 +209,13 @@ class SQLiteLogStorage:
         ).fetchone()
 
         return dict(row) if row else None        
+
+    def contains_event(self, event_id: str) -> bool:
+        connection = self._get_connection()
+
+        result = connection.execute(
+            "SELECT 1 FROM buffered_events WHERE event_id = ?",
+            (str(event_id),)
+        ).fetchone()
+
+        return result is not None

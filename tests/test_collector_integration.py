@@ -80,3 +80,75 @@ async def test_complete_collector_pipeline(tmp_path, monkeypatch):
 
     finally:
         await exporter.close()
+
+import asyncio
+import pytest
+
+from collector.main import LogCollector
+from collector.storage import SQLiteLogStorage
+
+
+@pytest.mark.anyio
+async def test_collector_start_and_shutdown_lifecycle(tmp_path, monkeypatch):
+    storage = SQLiteLogStorage(tmp_path / "lifecycle.db")
+    collector = LogCollector(buffer_storage=storage)
+
+    async def fake_collect_logs():
+        while collector.running:
+            await asyncio.sleep(0.01)
+
+    async def fake_send_batch(events):
+        return set()
+
+    monkeypatch.setattr(
+        collector,
+        "collect_logs",
+        fake_collect_logs
+    )
+
+    monkeypatch.setattr(
+        collector.exporter,
+        "send_batch",
+        fake_send_batch
+    )
+
+    event = {
+        "event_id": "lifecycle-event-1",
+        "level": "INFO",
+        "message": "Lifecycle test"
+    }
+
+    collector.buffer.add(event)
+
+    try:
+        task = asyncio.create_task(collector.start())
+
+        # Wait until the collector starts.
+        for _ in range(100):
+            if collector.running:
+                break
+            await asyncio.sleep(0.01)
+
+        assert collector.running is True
+
+        await collector.stop()
+        await asyncio.wait_for(task, timeout=5)
+
+        metrics = SQLiteLogStorage(tmp_path / "lifecycle.db")
+        metrics.initialize()
+
+        try:
+            saved_metrics = metrics.get_collector_metrics()
+
+            assert saved_metrics["status"] == "stopped"
+            assert metrics.count_events() == 0
+
+        finally:
+            metrics.close()
+
+    finally:
+        if collector.running:
+            await collector.stop()
+
+        await collector.exporter.close()
+        collector.buffer.close()
