@@ -1,7 +1,7 @@
 
 import asyncio
 import logging
-
+from datetime import datetime, timezone
 from collector.buffer import LogBuffer
 from collector.config import settings
 from collector.exporter import LogExporter
@@ -20,15 +20,28 @@ class LogCollector:
     ):
         self.reader = FileReader()
         self.parser = LogParser()
-        storage = buffer_storage or SQLiteLogStorage(settings.BUFFER_DB_PATH)
+
+        self.storage = buffer_storage or SQLiteLogStorage(
+            settings.BUFFER_DB_PATH
+        )
+        self.storage.initialize()
+
         self.buffer = LogBuffer(
             capacity=settings.BUFFER_CAPACITY,
-            storage=storage
+            storage=self.storage
         )
+
         self.exporter = LogExporter()
-        self.metrics = CollectorMetrics()
+
+        self.metrics = CollectorMetrics(
+            initial_data=self.storage.get_collector_metrics()
+        )
+
         self.running = False
         self.shutdown_event = asyncio.Event()
+
+        self.started_at = None
+        self.heartbeat_interval = 5
 
     async def collect_logs(self):
         """Read, parse, and buffer incoming log lines."""
@@ -52,6 +65,8 @@ class LogCollector:
                         "Log buffer is full. Dropped events: %s",
                         self.buffer.dropped
                     )
+
+                self._persist_metrics()
         except asyncio.CancelledError:
             logger.info("Log collection task cancelled")
             raise
@@ -83,6 +98,8 @@ class LogCollector:
             self.metrics.record_failed(len(failed_ids))
 
             acknowledged = self.buffer.acknowledge_ids(successful_ids)
+
+            self._persist_metrics()
 
             self.metrics.record_exported(acknowledged)
 
@@ -145,7 +162,10 @@ class LogCollector:
             
     async def start(self):
         """Start collection and export tasks."""
+        self.started_at = datetime.now(timezone.utc)
         self.running = True
+        self._persist_metrics()
+
         pending_events = self.buffer.size
 
         if pending_events:
@@ -153,10 +173,12 @@ class LogCollector:
                 "Recovered %s pending events from persistent storage",
                 pending_events
             )
+
         logger.info("LogMind Collector started")
 
         collection_task = asyncio.create_task(self.collect_logs())
         export_task = asyncio.create_task(self.export_logs())
+        heartbeat_task = asyncio.create_task(self._heartbeat_loop())
 
         try:
             await self.shutdown_event.wait()
@@ -164,7 +186,6 @@ class LogCollector:
         finally:
             logger.info("Starting collector shutdown")
 
-            # Stop new collection and normal exporting.
             self.running = False
 
             collection_task.cancel()
@@ -174,7 +195,13 @@ class LogCollector:
                 return_exceptions=True
             )
 
-            # Let the normal exporter finish its current operation.
+            heartbeat_task.cancel()
+
+            await asyncio.gather(
+                heartbeat_task,
+                return_exceptions=True
+            )
+
             try:
                 await asyncio.wait_for(
                     export_task,
@@ -188,7 +215,6 @@ class LogCollector:
                     return_exceptions=True
                 )
 
-            # Try to deliver anything still buffered.
             try:
                 await asyncio.wait_for(
                     self.flush_buffer(),
@@ -196,6 +222,9 @@ class LogCollector:
                 )
             except asyncio.TimeoutError:
                 logger.error("Buffer flush timed out")
+
+            # Persist the final state before closing storage.
+            self._persist_metrics()
 
             await self.exporter.close()
             self.buffer.close()
@@ -211,6 +240,31 @@ class LogCollector:
         return self.metrics.get_snapshot(
             buffer_size=self.buffer.size
         )
+
+    def _persist_metrics(self):
+            now = datetime.now(timezone.utc).isoformat()
+    
+            snapshot = self.metrics.get_snapshot(
+                buffer_size=self.buffer.size
+            )
+    
+            snapshot.update({
+                "status": "running" if self.running else "stopped",
+                "started_at": (
+                    self.started_at.isoformat()
+                    if self.started_at
+                    else None
+                ),
+                "heartbeat_at": now,
+                "updated_at": now,
+            })
+    
+            self.storage.save_collector_metrics(snapshot)
+
+    async def _heartbeat_loop(self):
+        while self.running:
+            self._persist_metrics()
+            await asyncio.sleep(self.heartbeat_interval)
 
 async def main():
     collector = LogCollector()

@@ -5,10 +5,10 @@ from fastapi import FastAPI, HTTPException
 
 from config import settings
 from logger import get_logger
-
+from collector.storage import SQLiteLogStorage
 from db.es import connect_es, close_es, get_es
 from db.index import create_log_index
-
+from controllers.collector_controller import router as collector_router
 from controllers.ingestion_controller import router as ingestion_router
 
 logger = get_logger(__name__)
@@ -19,17 +19,25 @@ async def lifespan(app: FastAPI):
 
     logger.info("Starting LogMind")
 
+    storage = SQLiteLogStorage(
+        settings.COLLECTOR_BUFFER_DB_PATH
+    )
+
+    storage.initialize()
+    app.state.collector_storage = storage
+
     await connect_es()
 
     try:
         es = get_es()
-
         await create_log_index(es)
 
         yield
 
     finally:
+        storage.close()
         await close_es()
+
         logger.info("Shutting down LogMind")
 
 
@@ -42,6 +50,7 @@ app = FastAPI(
 
 # Register API controllers
 app.include_router(ingestion_router)
+app.include_router(collector_router)
 
 
 @app.get("/health")

@@ -2,13 +2,25 @@
 from datetime import datetime, timezone
 
 
+from datetime import datetime, timezone
+
+
 class CollectorMetrics:
-    def __init__(self):
-        self.total_collected = 0
-        self.total_exported = 0
-        self.total_failed = 0
-        self.total_dropped = 0
-        self.last_successful_export: datetime | None = None
+    def __init__(self, initial_data: dict | None = None):
+        initial_data = initial_data or {}
+
+        self.total_collected = initial_data.get("total_collected", 0)
+        self.total_exported = initial_data.get("total_exported", 0)
+        self.total_failed = initial_data.get("total_failed", 0)
+        self.total_dropped = initial_data.get("total_dropped", 0)
+
+        last_export = initial_data.get("last_successful_export")
+
+        self.last_successful_export = (
+            datetime.fromisoformat(last_export)
+            if last_export
+            else None
+        )
 
     def _validate_count(self, count: int) -> None:
         if count < 0:
