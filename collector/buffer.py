@@ -20,8 +20,16 @@ class LogBuffer:
         self.dropped = 0
 
     def add(self, event: dict[str, Any]) -> bool:
-        """Persist an event if buffer capacity allows it."""
+        event_id = event.get("event_id")
 
+        if not event_id:
+            raise ValueError("Event must contain an event_id")
+
+        # Ignore duplicates without counting them as dropped.
+        if self.storage.contains_event(event_id):
+            return False
+
+        # Only count genuinely new events as dropped.
         if self.storage.count_events() >= self.capacity:
             self.dropped += 1
             return False

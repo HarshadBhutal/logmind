@@ -2,6 +2,7 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
+
 from collector.buffer import LogBuffer
 from collector.config import settings
 from collector.exporter import LogExporter
@@ -14,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class LogCollector:
+
     def __init__(
         self,
         buffer_storage: SQLiteLogStorage | None = None
@@ -45,6 +47,7 @@ class LogCollector:
 
     async def collect_logs(self):
         """Read, parse, and buffer incoming log lines."""
+
         try:
             async for raw_line in self.reader.read_lines():
                 if not self.running:
@@ -53,26 +56,27 @@ class LogCollector:
                 event = self.parser.parse(raw_line)
 
                 if event is None:
-                    logger.warning("Skipping invalid log line: %s", raw_line)
+                    logger.warning("Skipping invalid log line")
                     continue
 
                 if self.buffer.add(event):
                     self.metrics.record_collected()
                 else:
-                    self.metrics.record_dropped()
-
-                    logger.warning(
-                        "Log buffer is full. Dropped events: %s",
-                        self.buffer.dropped
-                    )
+                    # A duplicate is ignored, not dropped.
+                    if not self.storage.contains_event(
+                        event["event_id"]
+                    ):
+                        self.metrics.record_dropped()
 
                 self._persist_metrics()
+
         except asyncio.CancelledError:
             logger.info("Log collection task cancelled")
             raise
 
     async def export_logs(self):
         """Export buffered events while collection is active."""
+
         while self.running:
             batch = self.buffer.peek_batch(settings.BATCH_SIZE)
 
@@ -81,27 +85,29 @@ class LogCollector:
                 continue
 
             failed_ids = await self.exporter.send_batch(batch)
+
             if failed_ids is None:
                 self.metrics.record_failed(len(batch))
 
                 logger.warning(
                     "Batch delivery failed. Events remain in buffer."
                 )
+
                 await asyncio.sleep(settings.RETRY_BACKOFF)
                 continue
 
             successful_ids = {
-                str(event["event_id"])
-                for event in batch
+                str(event["event_id"]) for event in batch
             } - failed_ids
 
             self.metrics.record_failed(len(failed_ids))
 
-            acknowledged = self.buffer.acknowledge_ids(successful_ids)
-
-            self._persist_metrics()
+            acknowledged = self._acknowledge_successful_events(
+                successful_ids
+            )
 
             self.metrics.record_exported(acknowledged)
+            self._persist_metrics()
 
             logger.info(
                 "Exported %s events; %s events remain in buffer",
@@ -112,32 +118,55 @@ class LogCollector:
             if failed_ids:
                 await asyncio.sleep(settings.RETRY_BACKOFF)
 
+    def _acknowledge_successful_events(
+        self,
+        successful_ids: set[str]
+    ) -> int:
+        """Acknowledge delivered events or raise on inconsistency."""
+
+        if not successful_ids:
+            return 0
+
+        acknowledged = self.buffer.acknowledge_ids(successful_ids)
+
+        if acknowledged != len(successful_ids):
+            raise RuntimeError(
+                "Acknowledgement mismatch: expected "
+                f"{len(successful_ids)}, acknowledged {acknowledged}"
+            )
+
+        return acknowledged
+
     async def flush_buffer(self):
         """Attempt to export remaining events during shutdown."""
+
         logger.info("Flushing remaining buffered events")
 
         try:
             while self.buffer.size > 0:
                 batch = self.buffer.peek_batch(settings.BATCH_SIZE)
 
+                if not batch:
+                    break
+
                 failed_ids = await self.exporter.send_batch(batch)
 
                 if failed_ids is None:
                     self.metrics.record_failed(len(batch))
-
                     logger.error(
                         "Unable to export remaining buffered events"
                     )
                     break
 
                 successful_ids = {
-                    str(event["event_id"])
-                    for event in batch
+                    str(event["event_id"]) for event in batch
                 } - failed_ids
 
                 self.metrics.record_failed(len(failed_ids))
 
-                acknowledged = self.buffer.acknowledge_ids(successful_ids)
+                acknowledged = self._acknowledge_successful_events(
+                    successful_ids
+                )
 
                 self.metrics.record_exported(acknowledged)
 
@@ -150,6 +179,12 @@ class LogCollector:
                     )
                     break
 
+                if not successful_ids:
+                    logger.error(
+                        "No events were acknowledged during buffer flush"
+                    )
+                    break
+
         except Exception:
             logger.exception("Error while flushing buffer")
 
@@ -159,9 +194,13 @@ class LogCollector:
                 "and will be retried on the next startup",
                 self.buffer.size
             )
-            
+
     async def start(self):
-        """Start collection and export tasks."""
+        """Start collector tasks and supervise their lifecycle."""
+
+        if self.running:
+            raise RuntimeError("Collector is already running")
+
         self.started_at = datetime.now(timezone.utc)
         self.running = True
         self._persist_metrics()
@@ -179,41 +218,61 @@ class LogCollector:
         collection_task = asyncio.create_task(self.collect_logs())
         export_task = asyncio.create_task(self.export_logs())
         heartbeat_task = asyncio.create_task(self._heartbeat_loop())
+        shutdown_task = asyncio.create_task(self.shutdown_event.wait())
+
+        background_tasks = {
+            collection_task,
+            export_task,
+            heartbeat_task
+        }
 
         try:
-            await self.shutdown_event.wait()
+            done, _ = await asyncio.wait(
+                background_tasks | {shutdown_task},
+                return_when=asyncio.FIRST_COMPLETED
+            )
+
+            if shutdown_task not in done:
+                for task in done:
+                    if task.cancelled():
+                        logger.error(
+                            "Collector background task was unexpectedly cancelled"
+                        )
+                    else:
+                        exception = task.exception()
+
+                        if exception:
+                            logger.error(
+                                "Collector background task failed",
+                                exc_info=(
+                                    type(exception),
+                                    exception,
+                                    exception.__traceback__
+                                )
+                            )
+                        else:
+                            logger.error(
+                                "Collector background task exited unexpectedly"
+                            )
+
+                    break
 
         finally:
             logger.info("Starting collector shutdown")
-
             self.running = False
 
-            collection_task.cancel()
+            for task in background_tasks:
+                if not task.done():
+                    task.cancel()
+
+            if not shutdown_task.done():
+                shutdown_task.cancel()
 
             await asyncio.gather(
-                collection_task,
+                *background_tasks,
+                shutdown_task,
                 return_exceptions=True
             )
-
-            heartbeat_task.cancel()
-
-            await asyncio.gather(
-                heartbeat_task,
-                return_exceptions=True
-            )
-
-            try:
-                await asyncio.wait_for(
-                    export_task,
-                    timeout=settings.SHUTDOWN_TIMEOUT
-                )
-            except asyncio.TimeoutError:
-                logger.warning("Exporter shutdown timed out")
-                export_task.cancel()
-                await asyncio.gather(
-                    export_task,
-                    return_exceptions=True
-                )
 
             try:
                 await asyncio.wait_for(
@@ -222,17 +281,33 @@ class LogCollector:
                 )
             except asyncio.TimeoutError:
                 logger.error("Buffer flush timed out")
+            except Exception:
+                logger.exception("Buffer flush failed")
 
-            # Persist the final state before closing storage.
-            self._persist_metrics()
-
-            await self.exporter.close()
-            self.buffer.close()
+            try:
+                self._persist_metrics()
+            except Exception:
+                logger.exception(
+                    "Failed to persist final collector metrics"
+                )
+            finally:
+                try:
+                    await self.exporter.close()
+                except Exception:
+                    logger.exception("Failed to close exporter")
+                finally:
+                    try:
+                        self.buffer.close()
+                    except Exception:
+                        logger.exception(
+                            "Failed to close buffer storage"
+                        )
 
             logger.info("LogMind Collector stopped")
 
     async def stop(self):
         """Request graceful shutdown."""
+
         logger.info("Shutdown requested")
         self.shutdown_event.set()
 
@@ -242,37 +317,34 @@ class LogCollector:
         )
 
     def _persist_metrics(self):
-            now = datetime.now(timezone.utc).isoformat()
-    
-            snapshot = self.metrics.get_snapshot(
-                buffer_size=self.buffer.size
-            )
-    
-            snapshot.update({
-                "status": "running" if self.running else "stopped",
-                "started_at": (
-                    self.started_at.isoformat()
-                    if self.started_at
-                    else None
-                ),
-                "heartbeat_at": now,
-                "updated_at": now,
-            })
-    
-            self.storage.save_collector_metrics(snapshot)
+        now = datetime.now(timezone.utc).isoformat()
+
+        snapshot = self.metrics.get_snapshot(
+            buffer_size=self.buffer.size
+        )
+
+        snapshot.update({
+            "status": "running" if self.running else "stopped",
+            "started_at": (
+                self.started_at.isoformat()
+                if self.started_at
+                else None
+            ),
+            "heartbeat_at": now,
+            "updated_at": now,
+        })
+
+        self.storage.save_collector_metrics(snapshot)
 
     async def _heartbeat_loop(self):
         while self.running:
             self._persist_metrics()
             await asyncio.sleep(self.heartbeat_interval)
 
+
 async def main():
     collector = LogCollector()
-
-    try:
-        await collector.start()
-    except KeyboardInterrupt:
-        await collector.stop()
+    await collector.start()
 
 
 if __name__ == "__main__":
