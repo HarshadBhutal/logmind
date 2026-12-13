@@ -1,9 +1,9 @@
 
 import pytest
-
+import asyncio
+from datetime import datetime, timezone
 from collector.main import LogCollector
 from collector.storage import SQLiteLogStorage
-
 
 def create_collector(tmp_path):
     return LogCollector(
@@ -177,3 +177,78 @@ async def test_dropped_event_metrics_are_updated(tmp_path, monkeypatch):
 
     finally:
         collector.buffer.close()
+
+def test_collector_restores_metrics(tmp_path):
+    storage = SQLiteLogStorage(tmp_path / "metrics.db")
+    storage.initialize()
+
+    saved_metrics = {
+        "total_collected": 100,
+        "total_exported": 80,
+        "total_failed": 5,
+        "total_dropped": 2,
+        "buffer_size": 20,
+        "last_successful_export": None,
+        "status": "stopped",
+        "started_at": None,
+        "heartbeat_at": None,
+        "updated_at": "2026-12-13T10:00:00+00:00",
+    }
+
+    storage.save_collector_metrics(saved_metrics)
+
+    collector = LogCollector(buffer_storage=storage)
+
+    assert collector.metrics.total_collected == 100
+    assert collector.metrics.total_exported == 80
+    assert collector.metrics.total_failed == 5
+    assert collector.metrics.total_dropped == 2
+
+    collector.buffer.close()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_updates_while_collector_is_idle(tmp_path):
+    storage = SQLiteLogStorage(tmp_path / "heartbeat.db")
+    collector = LogCollector(buffer_storage=storage)
+
+    collector.running = True
+    collector.heartbeat_interval = 0.01
+
+    collector._persist_metrics()
+    first_heartbeat = storage.get_collector_metrics()["heartbeat_at"]
+
+    heartbeat_task = asyncio.create_task(
+        collector._heartbeat_loop()
+    )
+
+    await asyncio.sleep(0.05)
+
+    collector.running = False
+    await heartbeat_task
+
+    latest = storage.get_collector_metrics()
+
+    assert latest["heartbeat_at"] != first_heartbeat
+    assert latest["status"] == "running"
+
+    collector.buffer.close()
+
+def test_collector_status_is_persisted(tmp_path):
+    storage = SQLiteLogStorage(tmp_path / "status.db")
+    collector = LogCollector(buffer_storage=storage)
+
+    collector.started_at = datetime.now(timezone.utc)
+    collector.running = True
+    collector._persist_metrics()
+
+    result = storage.get_collector_metrics()
+    assert result["status"] == "running"
+
+    collector.running = False
+    collector._persist_metrics()
+
+    result = storage.get_collector_metrics()
+    assert result["status"] == "stopped"
+
+    collector.buffer.close()    

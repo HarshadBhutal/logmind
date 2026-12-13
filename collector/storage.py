@@ -24,12 +24,29 @@ class SQLiteLogStorage:
 
         self.connection = sqlite3.connect(
             self.db_path,
-            timeout=5.0
+            timeout=5.0,
+            check_same_thread=False
         )
 
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")
         self.connection.execute("PRAGMA busy_timeout=5000")
+
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS collector_metrics (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                total_collected INTEGER NOT NULL DEFAULT 0,
+                total_exported INTEGER NOT NULL DEFAULT 0,
+                total_failed INTEGER NOT NULL DEFAULT 0,
+                total_dropped INTEGER NOT NULL DEFAULT 0,
+                buffer_size INTEGER NOT NULL DEFAULT 0,
+                last_successful_export TEXT,
+                status TEXT NOT NULL DEFAULT 'stopped',
+                started_at TEXT,
+                heartbeat_at TEXT,
+                updated_at TEXT NOT NULL
+            )
+        """)
 
         self.connection.execute("""
             CREATE TABLE IF NOT EXISTS buffered_events (
@@ -131,3 +148,64 @@ class SQLiteLogStorage:
         if self.connection is not None:
             self.connection.close()
             self.connection = None
+
+    def save_collector_metrics(self, metrics: dict) -> None:
+        connection = self._get_connection()
+
+        with connection:
+            connection.execute(
+                """
+                INSERT INTO collector_metrics (
+                    id,
+                    total_collected,
+                    total_exported,
+                    total_failed,
+                    total_dropped,
+                    buffer_size,
+                    last_successful_export,
+                    status,
+                    started_at,
+                    heartbeat_at,
+                    updated_at
+                )
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    total_collected = excluded.total_collected,
+                    total_exported = excluded.total_exported,
+                    total_failed = excluded.total_failed,
+                    total_dropped = excluded.total_dropped,
+                    buffer_size = excluded.buffer_size,
+                    last_successful_export = excluded.last_successful_export,
+                    status = excluded.status,
+                    started_at = excluded.started_at,
+                    heartbeat_at = excluded.heartbeat_at,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    metrics["total_collected"],
+                    metrics["total_exported"],
+                    metrics["total_failed"],
+                    metrics["total_dropped"],
+                    metrics["buffer_size"],
+                    metrics["last_successful_export"],
+                    metrics["status"],
+                    metrics["started_at"],
+                    metrics["heartbeat_at"],
+                    metrics["updated_at"]
+                )
+            )
+
+    def get_collector_metrics(self) -> dict | None:
+        connection = self._get_connection()
+
+        connection.row_factory = sqlite3.Row
+
+        row = connection.execute(
+            """
+            SELECT *
+            FROM collector_metrics
+            WHERE id = 1
+            """
+        ).fetchone()
+
+        return dict(row) if row else None        
