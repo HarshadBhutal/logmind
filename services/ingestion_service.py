@@ -1,4 +1,4 @@
-
+from services.error_pattern_service import record_error_patterns
 from elasticsearch.helpers import async_bulk
 
 from db.es import get_es
@@ -42,6 +42,14 @@ async def ingest_logs(batch: BatchLogRequest) -> dict:
         for details in item.values()
         if details.get("_id") is not None
     ]
+
+    failed_id_set = set(failed_ids)
+    ingested_events = [
+        event for event in batch.events if str(event.event_id) not in failed_id_set
+    ]
+    if ingested_events:
+        await record_error_patterns(ingested_events)
+        
     # Keep the response manageable if many documents fail.
     error_details = []
 

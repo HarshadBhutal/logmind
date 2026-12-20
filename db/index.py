@@ -81,3 +81,74 @@ async def create_log_index(es: AsyncElasticsearch) -> None:
         "Elasticsearch index '%s' created successfully",
         LOG_INDEX_NAME
     )
+
+
+ERROR_PATTERN_INDEX_NAME = "logmind-error-patterns"
+
+
+ERROR_PATTERN_INDEX_MAPPING = {
+    "mappings": {
+        "properties": {
+            "fingerprint": {
+                "type": "keyword"
+            },
+            "normalized_message": {
+                "type": "text",
+                "fields": {
+                    "keyword": {
+                        "type": "keyword",
+                        "ignore_above": 1024
+                    }
+                }
+            },
+            "occurrence_count": {
+                "type": "long"
+            },
+            "first_seen": {
+                "type": "date"
+            },
+            "last_seen": {
+                "type": "date"
+            },
+            "affected_services": {
+                "type": "keyword"
+            },
+            "severity_distribution": {
+                "type": "object",
+                "dynamic": True,
+                "properties": {
+                    "ERROR": {"type": "long"},
+                    "CRITICAL": {"type": "long"}
+                }
+            },
+            "recent_samples": {
+                "type": "text"
+            }
+        }
+    }
+}
+
+
+async def create_error_pattern_index(es: AsyncElasticsearch) -> None:
+    """
+    Create the LogMind error patterns index if it does not already exist.
+    """
+
+    exists = await es.indices.exists(index=ERROR_PATTERN_INDEX_NAME)
+
+    if exists:
+        logger.info(
+            "Elasticsearch index '%s' already exists",
+            ERROR_PATTERN_INDEX_NAME
+        )
+        return
+
+    await es.indices.create(
+        index=ERROR_PATTERN_INDEX_NAME,
+        body=ERROR_PATTERN_INDEX_MAPPING
+    )
+
+    logger.info(
+        "Elasticsearch index '%s' created successfully",
+        ERROR_PATTERN_INDEX_NAME
+    )
