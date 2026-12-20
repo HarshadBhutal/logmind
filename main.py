@@ -10,7 +10,7 @@ from db.es import connect_es, close_es, get_es
 from db.index import create_log_index
 from controllers.collector_controller import router as collector_router
 from controllers.ingestion_controller import router as ingestion_router
-
+from controllers.log_query_controller import router as log_query_router
 logger = get_logger(__name__)
 
 
@@ -51,6 +51,7 @@ app = FastAPI(
 # Register API controllers
 app.include_router(ingestion_router)
 app.include_router(collector_router)
+app.include_router(log_query_router)
 
 
 @app.get("/health")
