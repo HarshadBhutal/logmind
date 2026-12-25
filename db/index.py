@@ -152,3 +152,53 @@ async def create_error_pattern_index(es: AsyncElasticsearch) -> None:
         "Elasticsearch index '%s' created successfully",
         ERROR_PATTERN_INDEX_NAME
     )
+
+ANOMALY_INDEX_NAME = "logmind-anomalies"
+
+
+ANOMALY_INDEX_MAPPING = {
+    "mappings": {
+        "properties": {
+            "anomaly_id": {"type": "keyword"},
+            "anomaly_type": {"type": "keyword"},
+            "severity": {"type": "keyword"},
+            "severity_rank": {"type": "integer"},
+            "status": {"type": "keyword"},
+            "service": {"type": "keyword"},
+            "environment": {"type": "keyword"},
+            "affected_services": {"type": "keyword"},
+            "first_detected": {"type": "date"},
+            "last_detected": {"type": "date"},
+            "occurrence_count": {"type": "long"},
+            "window_start": {"type": "date"},
+            "window_end": {"type": "date"},
+            "window_minutes": {"type": "integer"},
+            "metrics": {"type": "flattened"},
+            "description": {"type": "text"},
+        }
+    }
+}
+
+
+async def create_anomaly_index(es: AsyncElasticsearch) -> None:
+    """
+    Create the LogMind anomalies index if it does not already exist.
+    """
+    exists = await es.indices.exists(index=ANOMALY_INDEX_NAME)
+
+    if exists:
+        logger.info(
+            "Elasticsearch index '%s' already exists",
+            ANOMALY_INDEX_NAME,
+        )
+        return
+
+    await es.indices.create(
+        index=ANOMALY_INDEX_NAME,
+        body=ANOMALY_INDEX_MAPPING,
+    )
+
+    logger.info(
+        "Elasticsearch index '%s' created successfully",
+        ANOMALY_INDEX_NAME,
+    )
