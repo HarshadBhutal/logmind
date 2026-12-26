@@ -14,6 +14,7 @@ from controllers.log_query_controller import router as log_query_router
 from controllers.error_pattern_controller import router as error_pattern_router
 from controllers.anomaly_controller import router as anomaly_router
 from services.anomaly_detection_service import run_anomaly_detection
+from middleware.request_id import RequestIDMiddleware
 
 logger = get_logger(__name__)
 
@@ -66,6 +67,8 @@ app = FastAPI(
     debug=settings.DEBUG,
     lifespan=lifespan
 )
+
+app.add_middleware(RequestIDMiddleware)
 
 
 # Register API controllers
