@@ -13,6 +13,7 @@ from controllers.ingestion_controller import router as ingestion_router
 from controllers.log_query_controller import router as log_query_router
 from controllers.error_pattern_controller import router as error_pattern_router
 from controllers.anomaly_controller import router as anomaly_router
+from controllers.analytics_controller import router as analytics_router
 from services.anomaly_detection_service import run_anomaly_detection
 from middleware.request_id import RequestIDMiddleware
 from middleware.error_handlers import register_exception_handlers
@@ -78,7 +79,7 @@ app.include_router(collector_router)
 app.include_router(log_query_router)
 app.include_router(error_pattern_router)
 app.include_router(anomaly_router)
-
+app.include_router(analytics_router)
 
 @app.get("/health")
 async def health():
