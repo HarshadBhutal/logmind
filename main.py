@@ -15,6 +15,7 @@ from controllers.error_pattern_controller import router as error_pattern_router
 from controllers.anomaly_controller import router as anomaly_router
 from services.anomaly_detection_service import run_anomaly_detection
 from middleware.request_id import RequestIDMiddleware
+from middleware.error_handlers import register_exception_handlers
 
 logger = get_logger(__name__)
 
@@ -69,7 +70,7 @@ app = FastAPI(
 )
 
 app.add_middleware(RequestIDMiddleware)
-
+register_exception_handlers(app)
 
 # Register API controllers
 app.include_router(ingestion_router)

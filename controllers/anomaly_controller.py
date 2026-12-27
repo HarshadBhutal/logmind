@@ -90,6 +90,10 @@ async def list_anomalies(
             sort_order=sort_order,
         )
     except ValidationError as exc:
+        logger.warning(
+            "Invalid anomaly query parameters",
+            extra={"error_count": len(exc.errors())},
+        )
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=jsonable_encoder(exc.errors()),
@@ -98,6 +102,7 @@ async def list_anomalies(
     try:
         return await query_anomalies(params)
     except ValueError as exc:
+        logger.warning("Anomaly query rejected", extra={"reason": str(exc)})
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -138,6 +143,10 @@ async def get_anomaly(anomaly_id: str):
         )
 
     if anomaly is None:
+        logger.info(
+            "Anomaly lookup returned no match",
+            extra={"anomaly_id": anomaly_id},
+        )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Anomaly not found",
@@ -154,4 +163,12 @@ async def get_anomaly(anomaly_id: str):
 async def trigger_anomaly_detection(
     payload: AnomalyDetectionRequest | None = Body(default=None),
 ):
-    return await run_anomaly_detection(payload)
+    logger.info("Anomaly detection triggered")
+    try:
+        return await run_anomaly_detection(payload)
+    except Exception:
+        logger.exception("Unexpected error during anomaly detection trigger")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal server error during anomaly detection",
+        )

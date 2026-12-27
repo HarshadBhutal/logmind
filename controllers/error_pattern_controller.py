@@ -70,6 +70,10 @@ async def list_error_patterns(
             sort_order=sort_order,
         )
     except ValidationError as exc:
+        logger.warning(
+            "Invalid error pattern query parameters",
+            extra={"error_count": len(exc.errors())},
+        )
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=jsonable_encoder(exc.errors()),
@@ -79,6 +83,7 @@ async def list_error_patterns(
         return await query_error_patterns(params)
 
     except ValueError as exc:
+        logger.warning("Error pattern query rejected", extra={"reason": str(exc)})
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -121,6 +126,10 @@ async def get_error_pattern(fingerprint: str):
         )
 
     if pattern is None:
+        logger.info(
+            "Error pattern lookup returned no match",
+            extra={"fingerprint": fingerprint},
+        )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Error pattern not found",

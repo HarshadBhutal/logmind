@@ -696,10 +696,12 @@ async def run_anomaly_detection(
                         updated_count += 1
                 except (ESConnectionError, ApiError, TransportError) as exc:
                     logger.exception(
-                        "Failed to persist anomaly service=%s env=%s type=%s",
-                        svc_name,
-                        env_name,
-                        candidate.anomaly_type,
+                        "Failed to persist anomaly",
+                        extra={
+                            "service": svc_name,
+                            "environment": env_name,
+                            "anomaly_type": candidate.anomaly_type,
+                        },
                     )
                     errors.append(
                         f"Failed to persist {candidate.anomaly_type} for "
@@ -707,12 +709,14 @@ async def run_anomaly_detection(
                     )
 
     logger.info(
-        "Anomaly detection completed: services_evaluated=%s detected=%s created=%s updated=%s errors=%s",
-        services_evaluated,
-        len(detected_records),
-        created_count,
-        updated_count,
-        len(errors),
+        "Anomaly detection completed",
+        extra={
+            "services_evaluated": services_evaluated,
+            "anomalies_detected": len(detected_records),
+            "anomalies_created": created_count,
+            "anomalies_updated": updated_count,
+            "error_count": len(errors),
+        },
     )
 
     return AnomalyDetectionResponse(
@@ -798,13 +802,15 @@ async def query_anomalies(params: AnomalyQueryParams) -> AnomalyQueryResponse:
     total_pages = math.ceil(total / params.page_size) if total > 0 else 0
 
     logger.info(
-        "Anomaly query completed: total=%s returned=%s page=%s page_size=%s sort_by=%s sort_order=%s",
-        total,
-        len(items),
-        params.page,
-        params.page_size,
-        params.sort_by,
-        params.sort_order,
+        "Anomaly query completed",
+        extra={
+            "total": total,
+            "returned": len(items),
+            "page": params.page,
+            "page_size": params.page_size,
+            "sort_by": params.sort_by,
+            "sort_order": params.sort_order,
+        },
     )
 
     return AnomalyQueryResponse(
@@ -825,6 +831,7 @@ async def get_anomaly_by_id(anomaly_id: str) -> AnomalyRecord | None:
     try:
         response = await es.get(index=ANOMALY_INDEX_NAME, id=anomaly_id)
     except NotFoundError:
+        logger.info("Anomaly not found", extra={"anomaly_id": anomaly_id})
         return None
 
     source = response.get("_source")

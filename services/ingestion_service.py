@@ -66,15 +66,18 @@ async def ingest_logs(batch: BatchLogRequest) -> dict:
         })
 
     logger.info(
-        "Log ingestion completed: accepted=%s failed=%s",
-        success_count,
-        failed_count
+        "Log ingestion completed",
+        extra={
+            "batch_size": len(batch.events),
+            "accepted": success_count,
+            "failed": failed_count,
+        },
     )
 
     if failed_count:
         logger.warning(
-            "%s log events failed during Elasticsearch insertion",
-            failed_count
+            "Some log events failed during Elasticsearch insertion",
+            extra={"failed": failed_count},
         )
 
     return {
