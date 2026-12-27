@@ -21,6 +21,11 @@ router = APIRouter(
 )
 async def ingest_log_events(batch: BatchLogRequest):
 
+    logger.info(
+        "Ingestion request received",
+        extra={"batch_size": len(batch.events)},
+    )
+
     try:
         result = await ingest_logs(batch)
 

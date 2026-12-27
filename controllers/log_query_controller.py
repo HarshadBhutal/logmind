@@ -48,6 +48,10 @@ async def search_logs(
             sort=sort,
         )
     except ValidationError as exc:
+        logger.warning(
+            "Invalid log query parameters",
+            extra={"error_count": len(exc.errors())},
+        )
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=jsonable_encoder(exc.errors()),
@@ -57,6 +61,7 @@ async def search_logs(
         return await query_logs(params)
 
     except ValueError as exc:
+        logger.warning("Log query rejected", extra={"reason": str(exc)})
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),

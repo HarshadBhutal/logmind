@@ -21,9 +21,16 @@ async def collector_health(request: Request):
 
     try:
         storage = request.app.state.collector_storage
-
-        return get_collector_health(storage)
+        result = get_collector_health(storage)
+        logger.info(
+            "Collector health request completed",
+            extra={"collector_status": result["status"]},
+        )
+        return result
 
     except Exception:
         logger.exception("Failed to retrieve collector health")
-        raise
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal server error while retrieving collector health",
+        )

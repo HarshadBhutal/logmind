@@ -1,9 +1,4 @@
-
 from datetime import datetime, timezone
-
-
-from datetime import datetime, timezone
-
 
 class CollectorMetrics:
     def __init__(self, initial_data: dict | None = None):
@@ -13,7 +8,7 @@ class CollectorMetrics:
         self.total_exported = initial_data.get("total_exported", 0)
         self.total_failed = initial_data.get("total_failed", 0)
         self.total_dropped = initial_data.get("total_dropped", 0)
-
+ 
         last_export = initial_data.get("last_successful_export")
 
         self.last_successful_export = (

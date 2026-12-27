@@ -89,12 +89,14 @@ async def query_logs(params: LogQueryParams) -> LogQueryResponse:
     total_pages = math.ceil(total / params.page_size) if total > 0 else 0
 
     logger.info(
-        "Log query completed: total=%s returned=%s page=%s page_size=%s sort=%s",
-        total,
-        len(items),
-        params.page,
-        params.page_size,
-        params.sort,
+        "Log query completed",
+        extra={
+            "total": total,
+            "returned": len(items),
+            "page": params.page,
+            "page_size": params.page_size,
+            "sort": params.sort,
+        },
     )
 
     return LogQueryResponse(

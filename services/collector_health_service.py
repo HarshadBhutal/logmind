@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
 
 from collector.storage import SQLiteLogStorage
+from logger import get_logger
 
+logger = get_logger(__name__)
 
 HEARTBEAT_TIMEOUT_SECONDS = 15
 
@@ -10,6 +12,7 @@ def get_collector_health(storage: SQLiteLogStorage) -> dict:
     metrics = storage.get_collector_metrics()
 
     if metrics is None:
+        logger.warning("Collector health metrics unavailable")
         return {
             "status": "unavailable",
             "collector": None
@@ -42,6 +45,16 @@ def get_collector_health(storage: SQLiteLogStorage) -> dict:
                 if 0 <= heartbeat_age <= HEARTBEAT_TIMEOUT_SECONDS
                 else "unhealthy"
             )
+
+    logger.info(
+        "Collector health evaluated",
+        extra={
+            "collector_status": status,
+            "buffer_size": metrics["buffer_size"],
+            "total_failed": metrics["total_failed"],
+            "total_dropped": metrics["total_dropped"],
+        },
+    )
 
     return {
         "status": status,

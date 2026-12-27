@@ -168,13 +168,13 @@ async def record_error_patterns(events: list[LogEvent]) -> None:
             )
         except (ESConnectionError, ApiError, TransportError):
             logger.exception(
-                "Failed to upsert error pattern fingerprint=%s",
-                fingerprint,
+                "Failed to upsert error pattern",
+                extra={"fingerprint": fingerprint},
             )
         except Exception:
             logger.exception(
-                "Unexpected error while recording error pattern fingerprint=%s",
-                fingerprint,
+                "Unexpected error while recording error pattern",
+                extra={"fingerprint": fingerprint},
             )
 
 
@@ -248,13 +248,15 @@ async def query_error_patterns(
     total_pages = math.ceil(total / params.page_size) if total > 0 else 0
 
     logger.info(
-        "Error pattern query completed: total=%s returned=%s page=%s page_size=%s sort_by=%s sort_order=%s",
-        total,
-        len(items),
-        params.page,
-        params.page_size,
-        params.sort_by,
-        params.sort_order,
+        "Error pattern query completed",
+        extra={
+            "total": total,
+            "returned": len(items),
+            "page": params.page,
+            "page_size": params.page_size,
+            "sort_by": params.sort_by,
+            "sort_order": params.sort_order,
+        },
     )
 
     return ErrorPatternQueryResponse(
@@ -280,6 +282,10 @@ async def get_error_pattern_by_fingerprint(
             id=fingerprint,
         )
     except NotFoundError:
+        logger.info(
+            "Error pattern not found",
+            extra={"fingerprint": fingerprint},
+        )
         return None
 
     source = response.get("_source")
